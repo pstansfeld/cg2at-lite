@@ -18,8 +18,9 @@
 10. [Detailed Flag Guide](#detailed-flag-guide)
 11. [Trajectory-Guided Dihedral Restraints](#trajectory-guided-dihedral-restraints)
 12. [Peptidoglycan Layers](#peptidoglycan-layers)
-13. [Database Structure](#database-structure)
-14. [Adding Fragments to the Database](#adding-fragments-to-the-database)
+13. [Lipoteichoic Acid](#lipoteichoic-acid)
+14. [Database Structure](#database-structure)
+15. [Adding Fragments to the Database](#adding-fragments-to-the-database)
 
 ---
 
@@ -476,6 +477,30 @@ cg2at_lite -c relaxed.gro -pgl topol.top -ff charmm36-cg2at -fg martini_3-0_char
   the stems, about 3 Å); the value after the PGL minimisation (about 1 Å) measures the fit to the CG beads.
 - **Test.** `python -m unittest discover tests` checks links, charges and the PGL topology (grompp) on a
   small relaxed layer in a few seconds (needs GROMACS: `gmx` on the `PATH`, or `CG2AT_GMX`).
+
+---
+
+## Lipoteichoic Acid
+
+*B. subtilis* type I lipoteichoic acid (residues `LT05`, `LT10`, `LT15`, `LT20`: a Glc2-DAG anchor and
+5–20 glycerol-phosphate units, D-Ala on the odd units and GlcNAc on the even units) as built by
+MemPrO's Insane (`-u LT20:1`) is converted with the `martini_3-0_charmm36` or
+`martini_3-1_new_lipidome_charmm36` libraries like any other lipid, with no extra flags:
+
+```bash
+cg2at_lite -c CG.gro -ff charmm36-cg2at -fg martini_3-0_charmm36 -w tip3p
+```
+
+- **Topology.** Each fragment's `.itp` is self-contained CHARMM36/CGenFF with every bonded parameter
+  written out, so no extra force-field files are needed. Net charges −2, −5, −7, −10. LT05–LT15 are
+  LT20 cut after unit n, with the terminal glycerol capped as CH2–OH.
+- **Virtual sites.** Keep them in the CG input: each sugar ring is fitted as one rigid group with its
+  virtual site (`[ GROUPS ]` in the `.top`).
+- **Tested.** A POPG/POPE membrane with 16 each of LT05–LT20 after 500 ps of CG MD converted with a
+  median bead RMSD of 1.7–2.4 Å; after minimisation and NVT no LTA bond was longer than 1.10× its
+  equilibrium length and no stereocentre was inverted.
+- **Provisional CG model.** The Martini 3 bonded terms are provisional (stable at 5 fs, not 10 fs) and
+  are being refitted against atomistic MD.
 
 ---
 
