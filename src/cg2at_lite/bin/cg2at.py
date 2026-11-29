@@ -190,6 +190,10 @@ def _run() -> None:
         if moved:
             print('Moved '+str(moved)+' water or ion molecules that were built inside other molecules '
                   '(e.g. through a sugar ring) to free solvent\n')
+        threaded = at_mod.unthread_foreign_rings(g_var.merged_directory + 'merged_cg2at_de_novo.pdb')
+        if threaded:
+            print('Moved '+str(threaded)+' bonds that were built through a ring of another molecule '
+                  '(e.g. a head group through a sugar) out past the ring\n')
 
     if not os.path.exists(g_var.merged_directory + 'MIN/merged_cg2at_de_novo_minimised.pdb'):
         gro.make_min('merged_cg2at')
