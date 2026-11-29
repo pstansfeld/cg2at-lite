@@ -496,6 +496,12 @@ cg2at_lite -c CG.gro -ff charmm36-cg2at -fg martini_3-0_charmm36 -w tip3p
   LT20 cut after unit n, with the terminal glycerol capped as CH2–OH.
 - **Virtual sites.** Keep them in the CG input: each sugar ring is fitted as one rigid group with its
   virtual site (`[ GROUPS ]` in the `.top`).
+- **Threaded rings.** Each molecule type is fitted on its own, so a neighbouring lipid's head group can be
+  built through an LTA sugar ring (in an unminimised Insane build the anchor glucose overlaps the
+  neighbours' head groups). In the merged system, any bond of a non-protein molecule passing through, or
+  ending inside, a six-membered ring of another molecule is moved out past the ring's edge before the
+  merged minimisation. Minimising the CG system first (and MemPrO 0.9.1 or later, which keeps lipids clear
+  of the LTA anchor) avoids most of them.
 - **Tested.** A POPG/POPE membrane with 16 each of LT05–LT20 after 500 ps of CG MD converted with a
   median bead RMSD of 1.7–2.4 Å; after minimisation and NVT no LTA bond was longer than 1.10× its
   equilibrium length and no stereocentre was inverted.

@@ -1642,6 +1642,139 @@ def relocate_buried_solvent(pdb_file):
         print('Warning: '+str(len(moving) - moved)+' buried water or ion molecules could not be moved to free solvent')
     return moved
 
+RING_SPEAR = 0.8    # A: a bonded atom this close to a ring's plane, inside its outline, is speared into it
+
+def ring_crossing(P, A, B):
+#### where bond A-B passes through, or ends inside, the six-membered ring P (6x3, whole): the in-plane move
+#### that takes the bond out past the ring's edge, or None when it is clear of the ring
+    centre = P.mean(axis=0)
+    normal = np.linalg.svd(P - centre)[2][2]
+    radius = np.linalg.norm(P - centre, axis=1).max()
+    da, db = np.dot(A - centre, normal), np.dot(B - centre, normal)
+    points = []
+    if da * db <= 0 and abs(da - db) > 1e-9:
+        points.append(A + (B - A) * da / (da - db))
+    for X, dx in ((A, da), (B, db)):
+        if abs(dx) < RING_SPEAR:
+            points.append(X - dx * normal)
+    for p in points:
+#### inside the ring: the winding angle of the point about the ring's (projected) outline
+        v = [(x - p) - np.dot(x - p, normal) * normal for x in P]
+        winding = sum(math.atan2(np.dot(np.cross(v[i], v[(i + 1) % 6]), normal), np.dot(v[i], v[(i + 1) % 6]))
+                      for i in range(6))
+        if abs(winding) < math.pi:
+            continue
+        radial = (p - centre) - np.dot(p - centre, normal) * normal
+        if np.linalg.norm(radial) < 0.1:
+            radial = np.cross(normal, [1.0, 0, 0] if abs(normal[0]) < 0.9 else [0, 1.0, 0])
+        radial /= np.linalg.norm(radial)
+        return radial * (radius + 1.6 - np.dot(p - centre, radial))
+    return None
+
+_np_graph_cache = {}
+
+def np_graph(resname):
+#### heavy-atom bonds (atom-name pairs), six-membered rings (atom-name tuples) and hydrogen -> heavy atom
+#### (atom names) of a non-protein fragment, cached per residue
+    if resname not in _np_graph_cache:
+        frag_template, _ = get_atomistic(gen.fragment_location(resname), resname)
+        coords, bonded = fragment_template(resname, frag_template)
+        name = lambda n: frag_atom_name(frag_template, n)
+        heavy = [(name(a), name(b)) for a in coords for b in bonded[a] if b > a]
+        rings = [tuple(name(x) for x in ring) for ring in six_membered_rings(bonded)]
+        hydrogens = {name(h): name(parent) for h, parent in hydrogen_parents(resname, frag_template).items()}
+        bonds = heavy + [(parent, h) for h, parent in hydrogens.items()]
+        neighbours = {}
+        for a, b in heavy:
+            neighbours.setdefault(a, set()).add(b)
+            neighbours.setdefault(b, set()).add(a)
+        _np_graph_cache[resname] = (bonds, rings, hydrogens, neighbours)
+    return _np_graph_cache[resname]
+
+def unthread_foreign_rings(pdb_file, passes=3):
+#### the molecules of each residue type are fitted and minimised on their own, and unthread_rings only
+#### looks within one type, so a bond of another molecule type can be built through a sugar ring: a
+#### phospholipid head group through the anchor glucose of a lipoteichoic acid packed against it, which
+#### no minimisation can pull out (the ring stretches around it). In the merged system, every heavy bond
+#### of a non-protein molecule that passes through a six-membered ring of another non-protein molecule is
+#### moved out past the ring's edge, as is a bond ending inside the ring (an atom speared into it, which
+#### minimisation can push either way): its two atoms move in the ring's plane, with their hydrogens, and
+#### their other bonded heavy atoms move half as far. Bonds to hydrogens are checked too. Returns the
+#### number of threaded bonds found on the first pass
+    with open(pdb_file) as pdb_input:
+        lines = pdb_input.readlines()
+    box = pdb_box(lines)
+    if box is None or np.abs(box - np.diag(np.diag(box))).max() > 1e-6:
+        return 0
+    lengths = np.diag(box)
+    rows = [k for k, line in enumerate(lines) if line.startswith(('ATOM', 'HETATM'))]
+    molecules, start = [], 0
+    for i in range(1, len(rows) + 1):
+        if i == len(rows) or lines[rows[i]][17:27] != lines[rows[i - 1]][17:27]:
+            resname = lines[rows[start]][17:21].strip()
+            if resname in g_var.np_residues:
+                molecules.append((resname, {lines[rows[j]][12:16].strip(): rows[j] for j in range(start, i)}))
+            start = i
+    if not any(np_graph(resname)[1] for resname in {m[0] for m in molecules}):
+        return 0
+    xyz = lambda k: np.array([float(lines[k][30:38]), float(lines[k][38:46]), float(lines[k][46:54])])
+    first = None
+    for attempt in range(passes):
+        owner, pair, mid = [], [], []
+        for m, (resname, atoms) in enumerate(molecules):
+            for a, b in np_graph(resname)[0]:
+                if a in atoms and b in atoms:
+                    A = xyz(atoms[a])
+                    owner.append(m)
+                    pair.append((a, b))
+                    mid.append(A + minimum_image(xyz(atoms[b]) - A, box) / 2)
+        if not mid:
+            return 0
+        wrap = lambda x: np.where(np.mod(x, lengths) >= lengths, 0.0, np.mod(x, lengths))
+        tree = cKDTree(wrap(np.array(mid)), boxsize=lengths)
+        moves = {}
+        found = 0
+        for m, (resname, atoms) in enumerate(molecules):
+            for ring in np_graph(resname)[1]:
+                if any(x not in atoms for x in ring):
+                    continue
+                P = [xyz(atoms[ring[0]])]
+                for x in ring[1:]:
+                    P.append(P[0] + minimum_image(xyz(atoms[x]) - P[0], box))
+                P = np.array(P)
+                centre = P.mean(axis=0)
+                radius = np.linalg.norm(P - centre, axis=1).max()
+                for k in tree.query_ball_point(wrap(centre), radius + 1.0):
+                    if owner[k] == m:
+                        continue
+                    o_resname, o_atoms = molecules[owner[k]]
+                    a, b = pair[k]
+                    A = centre + minimum_image(xyz(o_atoms[a]) - centre, box)
+                    B = A + minimum_image(xyz(o_atoms[b]) - A, box)
+                    shift = ring_crossing(P, A, B)
+                    if shift is None:
+                        continue
+                    found += 1
+                    _, _, hydrogens, neighbours = np_graph(o_resname)
+                    def add(name, d):
+                        if name in o_atoms and np.linalg.norm(d) > np.linalg.norm(moves.get(o_atoms[name], np.zeros(3))):
+                            moves[o_atoms[name]] = d
+                    for x, scale in [(a, 1.0), (b, 1.0)] + [(y, 0.5) for y in (neighbours.get(a, set()) | neighbours.get(b, set())) - {a, b}]:
+                        add(x, shift * scale)
+                        for h, parent in hydrogens.items():
+                            if parent == x:
+                                add(h, shift * scale)
+        first = found if first is None else first
+        if not moves:
+            break
+        for k, d in moves.items():
+            p = xyz(k) + d
+            lines[k] = lines[k][:30] + '%8.3f%8.3f%8.3f' % tuple(p) + lines[k][54:]
+    if first:
+        with open(pdb_file, 'w') as pdb_output:
+            pdb_output.writelines(lines)
+    return first or 0
+
 def read_in_merged_pdbs(merge, merge_coords, location):
     if os.path.exists(location):
     #### opens pdb files and writes straight to merged_cg2at pdb
