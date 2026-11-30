@@ -1157,8 +1157,21 @@ def minimise_merged_pdbs(protein):
     os.chdir('MIN')
 #### runs minimises final systems
 # removed flag -nt '+str(g_var.args.ncpus)+'
-    gromacs([g_var.args.gmx+' mdrun -ntmpi 1 -v -pin on -deffnm merged_cg2at'+protein+'_minimised -c merged_cg2at'+protein+'_minimised.pdb', 'merged_cg2at'+protein+'_minimised.pdb'])
-    require_output('merged_cg2at'+protein+'_minimised.pdb', 'Minimisation of the merged system', 'merged_cg2at'+protein+'_minimised.log')
+    minimised = 'merged_cg2at'+protein+'_minimised'
+#### a peptidoglycan layer is one molecule bonded across the box (periodic-molecules = yes): it has no whole form,
+#### and making it whole would unwrap the sheet out of the box, so that system is written as minimised
+    if g_var.pg_residues:
+        gromacs([g_var.args.gmx+' mdrun -ntmpi 1 -v -pin on -deffnm '+minimised+' -c '+minimised+'.pdb', minimised+'.pdb'])
+        require_output(minimised+'.pdb', 'Minimisation of the merged system', minimised+'.log')
+        return
+    gromacs([g_var.args.gmx+' mdrun -ntmpi 1 -v -pin on -deffnm '+minimised+' -c '+minimised+'.gro', minimised+'.gro'])
+    require_output(minimised+'.gro', 'Minimisation of the merged system', minimised+'.log')
+#### minimisation writes its coordinates wrapped atom by atom (MD output is made whole, minimisation output is not),
+#### so a long molecule such as LT20 can be left split across the box edges: every molecule is made whole
+#### (-pbc mol) before the ring check, the NVT and the final structure that read this file
+    gromacs([g_var.args.gmx+' trjconv -s '+minimised+'.tpr -f '+minimised+'.gro -pbc mol -o '+minimised+'.pdb << EOF\n0\nEOF',
+             minimised+'.pdb'])
+    require_output(minimised+'.pdb', 'Making molecules whole after the merged minimisation', 'gromacs_outputs')
 
    
 def write_steered_mdp(loc, posres, time, timestep):
