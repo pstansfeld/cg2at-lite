@@ -105,7 +105,7 @@ class TestGroupChirality(unittest.TestCase):
         real = {'2': {'atom': 'C1'}}
         self.assertTrue(self.at_mod.virtual_bead(virtual))
         self.assertFalse(self.at_mod.virtual_bead(real))
-        self.assertFalse(self.at_mod.virtual_bead({}))
+        self.assertTrue(self.at_mod.virtual_bead({}))     # an empty [ bead ] section: a virtual site with no atoms
 
         residue = {}
         group_fit = {

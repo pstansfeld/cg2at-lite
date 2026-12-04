@@ -40,7 +40,7 @@ def build_multi_residue_atomistic_system(cg_residues, sys_type):
             for key in list(residue_type[resname][group].keys()):
                 if key not in cg_residues[sys_type][residue_number]:
                     del residue_type[resname][group][key]
-            if len(residue_type[resname][group]) > 0:
+            if any(residue_type[resname][group].values()):     #### skips a group of empty virtual-site beads
                 center, at_frag_centers, cg_frag_centers, group_fit = at_mod.rigid_fit(residue_type[resname][group], residue_type_mass[resname], residue_number, cg_residues[sys_type][residue_number])
                 at_connect, cg_connect = at_mod.connectivity(cg_residues[sys_type][residue_number], at_frag_centers, cg_frag_centers, group_fit, group)
                 for group_bead in group_fit:
