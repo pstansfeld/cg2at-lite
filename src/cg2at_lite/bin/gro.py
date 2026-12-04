@@ -1135,6 +1135,28 @@ def write_merged_topol():
         topol_write.write('\n#ifdef DISRES\n#include \"PROTEIN_disres.itp\"\n#endif')
 
 
+def write_final_gro(final_pdb):
+#### the final structure as a .gro beside final_pdb (FINAL/final_cg2at_*.gro). GROMACS writes residue names of at most
+#### four characters to a PDB file (TOCL2 becomes TOCL); a .gro holds five, and trjconv takes the names from the run
+#### input and the coordinates from the PDB. Every merged run uses topol_final.top, so the merged minimisation's run
+#### input names the atoms of every final structure (de novo and aligned)
+    tpr = g_var.merged_directory+'MIN/merged_cg2at_de_novo_minimised.tpr'
+    final_gro = final_pdb[:-len('.pdb')]+'.gro'
+    if not os.path.exists(final_pdb) or not os.path.exists(tpr):
+        return None
+#### the PDB is the result already written: a .gro that cannot be written is reported, and the run carries on
+    g_var.gromacs_may_fail = True
+    try:
+        gromacs([g_var.args.gmx+' trjconv -s '+shlex.quote(tpr)+' -f '+shlex.quote(final_pdb)+' -o '+shlex.quote(final_gro)+
+                 ' << EOF\n0\nEOF', final_gro])
+    finally:
+        g_var.gromacs_may_fail = False
+    if not os.path.exists(final_gro):
+        print('\nWARNING: '+os.path.basename(final_gro)+' could not be written (see '+os.path.join(os.getcwd(), 'gromacs_outputs')+
+              '); '+os.path.basename(final_pdb)+' is complete, with residue names cut to four characters')
+        return None
+    return final_gro
+
 def require_output(output, step, log):
 #### a GROMACS step that later stages depend on must have written its output; otherwise stop
 #### with the log to read rather than carrying on and reporting success
@@ -1300,7 +1322,8 @@ def run_nvt(input_file):
     gen.file_copy_and_check(deffnm+'.pdb', 'merged_cg2at_de_novo_nvt.pdb')
     require_output('merged_cg2at_de_novo_nvt.pdb', 'NVT of the de novo system', deffnm+'.log')
     gen.file_copy_and_check('merged_cg2at_de_novo_nvt.pdb', g_var.final_dir+'final_cg2at_de_novo.pdb')    
-    print('Completed NVT, please find final de_novo system: \n'+g_var.final_dir+'final_cg2at_de_novo.pdb')
+    write_final_gro(g_var.final_dir+'final_cg2at_de_novo.pdb')
+    print('Completed NVT, please find final de_novo system: \n'+g_var.final_dir+'final_cg2at_de_novo.pdb (and .gro)')
 
 def create_aligned():
     print('\nCreating aligned system') 
@@ -1319,10 +1342,12 @@ def create_aligned():
     final_file = run_steer(steer, g_var.merged_directory+'checked_ringed_lipid_de_novo')
     if final_file:
         gen.file_copy_and_check(final_file, g_var.final_dir+'final_cg2at_aligned.pdb') ## copy to final folder
+        write_final_gro(g_var.final_dir+'final_cg2at_aligned.pdb')
     else:
         final_file = run_steer(['very_low', 'low', 'mid', 'high', 'very_high', 'ultra'], g_var.merged_directory+'checked_ringed_lipid_de_novo')
-        print('Completed alignment, please find final aligned system: \n'+g_var.final_dir+'final_cg2at_aligned.pdb')
+        print('Completed alignment, please find final aligned system: \n'+g_var.final_dir+'final_cg2at_aligned.pdb (and .gro)')
         gen.file_copy_and_check(final_file, g_var.final_dir+'final_cg2at_aligned.pdb') ## copy to final folder
+        write_final_gro(g_var.final_dir+'final_cg2at_aligned.pdb')
 
 def print_rmsd(rmsd):
     print('\n{0:^25}{1:^10}'.format('chain','RMSD ('+chr(197)+')'))
