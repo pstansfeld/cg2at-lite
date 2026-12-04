@@ -494,8 +494,10 @@ cg2at_lite -c CG.gro -ff charmm36-cg2at -fg martini_3-0_charmm36 -w tip3p
 - **Topology.** Each fragment's `.itp` is self-contained CHARMM36/CGenFF with every bonded parameter
   written out, so no extra force-field files are needed. Net charges −2, −5, −7, −10. LT05–LT15 are
   LT20 cut after unit n, with the terminal glycerol capped as CH2–OH.
-- **Virtual sites.** Keep them in the CG input: each sugar ring is fitted as one rigid group with its
-  virtual site (`[ GROUPS ]` in the `.top`).
+- **Virtual sites.** Each sugar ring is fitted as one rigid group with its virtual site (`[ GROUPS ]` in
+  the `.top`), but the virtual site has no weight in the fit: the ring is placed from its three real
+  beads, so the virtual sites may be left out of the CG input. In a fragment, a virtual site's
+  `[ bead ]` section may hold only hydrogens or be left empty (its atoms listed under real beads).
 - **Threaded rings.** Each molecule type is fitted on its own, so a neighbouring lipid's head group can be
   built through an LTA sugar ring (in an unminimised Insane build the anchor glucose overlaps the
   neighbours' head groups). In the merged system, any bond of a non-protein molecule passing through, or

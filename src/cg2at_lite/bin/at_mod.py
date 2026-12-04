@@ -50,6 +50,12 @@ def sanity_check_beads(bead_list, cg, res):
         bead_list_new.append(bead)
     return bead_list_new
 
+def present_beads(bead_list, bead_list_cg, res):
+#### the fragment beads the CG residue must have: a virtual-site bead may be left out of the CG input, as it
+#### has no weight in the fit
+    virtual = virtual_beads(res)
+    return sorted(bead for bead in bead_list if bead in bead_list_cg or bead not in virtual)
+
 def sanity_check_protein_other(res_type, test=False):
     bead_list, atom_list = {},{}
     for residue in g_var.cg_residues[res_type]:
@@ -60,9 +66,10 @@ def sanity_check_protein_other(res_type, test=False):
             bead_list[resname], atom_list[resname] = sanity_check_fragments(resname, g_var.cg_residues[res_type][residue], False)
             sanity_check_atoms(atom_list[resname], resname)
         bead_list_cg = sanity_check_beads(bead_list[resname], g_var.cg_residues[res_type][residue], resname)  
-        if bead_list[resname] != sorted(bead_list_cg):
-            if len(bead_list[resname]) == len(bead_list_cg):
-                fix_atom_wrap(bead_list[resname], bead_list_cg, res_type, residue)
+        expected = present_beads(bead_list[resname], bead_list_cg, resname)
+        if expected != sorted(bead_list_cg):
+            if len(expected) == len(bead_list_cg):
+                fix_atom_wrap(expected, bead_list_cg, res_type, residue)
             else:
                 if not test:
                     print('There is an issue with residue: '+resname+' '+str(residue+1)+'. If this is expected, ignore this message.')
@@ -87,9 +94,10 @@ def sanity_check_non_protein(res_type):
     sanity_check_atoms(atom_list[res_type], res_type)
     for residue in g_var.cg_residues[res_type]:
         bead_list_cg = sanity_check_beads(bead_list[res_type], g_var.cg_residues[res_type][residue], res_type)
-        if bead_list[res_type] != sorted(bead_list_cg):
-            if len(bead_list[res_type]) == len(bead_list_cg):
-                fix_atom_wrap(bead_list[res_type], bead_list_cg, res_type, residue)
+        expected = present_beads(bead_list[res_type], bead_list_cg, res_type)
+        if expected != sorted(bead_list_cg):
+            if len(expected) == len(bead_list_cg):
+                fix_atom_wrap(expected, bead_list_cg, res_type, residue)
             else:
                 print('There is an issue with residue: '+res_type+' '+str(residue+1))
                 raise TopologyError('number of atomistic fragments: '+str(len(bead_list[res_type]))+' does not equal number of CG beads: '+str(len(bead_list_cg)))
@@ -192,24 +200,34 @@ def COM(mass, fragment):
             raise TopologyError('missing the mass one of the atoms in '+fragment[bead][1]['res_type'])      
 
 def virtual_bead(atoms):
-#### a fragment bead holding only hydrogens stands for a CG virtual site (e.g. a sugar's ring centre, VS1-VS4
-#### of KLA): its atoms (one ring hydrogen) are not where the virtual site is
-    return len(atoms) > 0 and all(gen.is_hydrogen(atom['atom']) for atom in atoms.values())
+#### a fragment bead holding only hydrogens, or no atoms at all (an empty [ bead ] section), stands for a CG
+#### virtual site (e.g. a sugar's ring centre, VS1-VS4 of KLA): its atoms (one ring hydrogen) are not where
+#### the virtual site is
+    return all(gen.is_hydrogen(atom['atom']) for atom in atoms.values())
+
+def fit_beads(group):
+#### the beads of a group that the fit uses: virtual sites have no weight (their atoms are carried by the
+#### rest of the group), unless the group has nothing else
+    return [bead for bead in group if not virtual_bead(group[bead])] or list(group)
+
+def virtual_beads(res):
+#### names of the fragment beads of res that stand for CG virtual sites
+    residue, _ = _get_atomistic_cached(gen.fragment_location(res), res)
+    return {bead for group in residue.values() for bead, atoms in group.items() if virtual_bead(atoms)}
 
 def rigid_fit(group, frag_mass, resid, cg):
-#### rigid fits group to CG beads
-    rigid_mass_at = []
-    rigid_mass_cg = []
-    for bead in group:
-        rigid_mass_at+=frag_mass[bead]
-        rigid_mass_cg.append(cg[bead]['coord'])
-    rigid_mass_at = COM(rigid_mass_at, group)
-    rigid_mass_cg = np.mean(rigid_mass_cg, axis=0)
+#### rigid fits group to CG beads (virtual-site beads excluded: see fit_beads)
+#### the group's centre is the plain mean of its bead centres on both sides (a mass-weighted centre of all the
+#### atoms against the mean of the beads put the two centres apart when the beads differ in mass, and the
+#### rotation about the CG centre then fitted the beads up to 0.4 A off for a fragment at its own geometry)
+    beads = fit_beads(group)
+    rigid_mass_at = np.mean([COM(frag_mass[bead], group) for bead in beads], axis=0)
+    rigid_mass_cg = np.mean([cg[bead]['coord'] for bead in beads], axis=0)
 
     group, COM_vector = align_at_frag_to_CG_frag(rigid_mass_at, rigid_mass_cg, group)
     at_frag_centers = {}
     cg_frag_centers = {}
-    for bead in group:
+    for bead in beads:
         cg_frag_centers[bead] = cg[bead]['coord']
         at_frag_centers[bead] = COM(frag_mass[bead], bead)
         at_frag_centers[bead] -= COM_vector
@@ -995,7 +1013,7 @@ def np_bead_rmsd(residue_type, pdb_in):
         d2 = []
         for group in frag_template.values():
             for bead, atoms in group.items():
-                if bead not in cg[k] or not atoms:
+                if bead not in cg[k] or not atoms or virtual_bead(atoms):
                     continue
                 total, mass = np.zeros(3), 0.0
                 for number, atom in atoms.items():

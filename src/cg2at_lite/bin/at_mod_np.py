@@ -99,6 +99,8 @@ def fit_np_residue(cg_residue_type, cg_residue, cg_beads, frag_template, frag_ma
     residue = copy.deepcopy(frag_template)
     residue_mass = copy.deepcopy(frag_mass_template)
     for group in residue:
+        if not any(residue[group].values()):      #### only empty virtual-site beads: no atoms to place
+            continue
         center, at_frag_centers, cg_frag_centers, group_fit = at_mod.rigid_fit(residue[group], residue_mass,
                                                                                 cg_residue, cg_beads)
         at_connect, cg_connect = at_mod.connectivity(cg_beads, at_frag_centers, cg_frag_centers, group_fit, group)
