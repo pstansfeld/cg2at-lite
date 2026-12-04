@@ -213,8 +213,8 @@ CG2AT_<timestamp>/
 └── FINAL/
     ├── <forcefield>.ff/      # Force field directory
     ├── *.top / *.itp         # Final topology files
-    ├── final_cg2at_de_novo.pdb     # De novo output
-    ├── final_cg2at_aligned.pdb     # Aligned output (if applicable)
+    ├── final_cg2at_de_novo.pdb/.gro   # De novo output
+    ├── final_cg2at_aligned.pdb/.gro   # Aligned output (if applicable)
     ├── script_timings.dat    # Per-stage runtime breakdown
     └── RMSD data             # RMSD between CG and atomistic output
 ```
@@ -233,6 +233,8 @@ Select the output mode with `-o`. The default is `all`.
 | `all` | ✓ (5 ps) | ✓ | both of the above |
 
 All modes start with fragment fitting, minimisation, and threaded-lipid correction.
+
+Each final structure is written as a `.gro` as well as a `.pdb`, with the same coordinates. A PDB file holds residue names of at most four characters, so GROMACS cuts longer ones (`TOCL2` becomes `TOCL`); the `.gro` keeps the full names from the topology, which `grompp` then matches without warnings.
 
 ---
 

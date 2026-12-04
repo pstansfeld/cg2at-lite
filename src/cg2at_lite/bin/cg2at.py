@@ -214,6 +214,7 @@ def _run() -> None:
             g_var.merged_directory + 'checked_ringed_lipid_de_novo.pdb',
             g_var.final_dir + 'final_cg2at_de_novo.pdb',
         )
+        gro.write_final_gro(g_var.final_dir + 'final_cg2at_de_novo.pdb')
 
     if g_var.pg_residues and os.path.exists(g_var.final_dir + 'final_cg2at_de_novo.pdb'):
         at_mod_pg.report_geometry(None, 'PGL in final_cg2at_de_novo.pdb',
