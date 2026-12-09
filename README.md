@@ -1,5 +1,9 @@
 # CG2AT2 — Lite Version
 
+<p>
+  <img src="assets/logo.svg" alt="CG2AT-lite logo" width="365">
+</p>
+
 > **Citation:** Vickery ON, Stansfeld PJ. *CG2AT2: an Enhanced Fragment-Based Approach for Serial Multi-scale Molecular Dynamics Simulations.* J Chem Theory Comput. 2021;17(10):6472–6482. [doi:10.1021/acs.jctc.1c00295](https://doi.org/10.1021/acs.jctc.1c00295)
 
 ---
