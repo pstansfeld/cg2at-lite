@@ -247,6 +247,7 @@ if __name__ == "cg2at_lite.bin.g_var" and 'start_dir' not in locals():
     backbone_coords = {} ## CG coordinates of the backbone beads
     coord_atomistic = {} ## de_novo atomisitic information e.g. coord_atomistic[chain_count][residue_number][atom][info....]
     user_cys_bond = {} ## contains resid of disulphide bonds e.g. user_cys_bond[chain][[cys_resid,cys_resid], [cys_resid,cys_resid]])
+    cg_input_resid = {} ## input residue number of each CG protein residue, keyed like cg_residues['PROTEIN']
     cg_residues = {} ## dictionary of CG beads eg cg_residues[residue type(POPE)][resid(1)][bead name(BB)][residue_name(PO4)/coordinates(coord)]
     seq_cg = {} ## CG sequence e.g. seq_cg[chain][sequence]
     seq_at = {} ## user AT sequence e.g. seq_at[chain][sequence]

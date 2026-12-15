@@ -1459,6 +1459,28 @@ def correct_group_chirality(residue, resname, frag_template, groups, scale=1.0, 
 ### end fragment information
 ### linked residue connectivity start
 
+BONDED_BB_MAX = 4.5  # A; bonded Martini backbone beads stay below this, unbonded ones repel beyond it
+
+
+def cg_chain_break(residue_number, con_resid, xyz_cur, xyz_con):
+    """True when two neighbouring CG protein residues are not bonded although they are within 6 A.
+
+    Experimental structures often lack residues. martinize2 then ends the molecule at the gap,
+    and its output restarts (or jumps) the residue numbering there, but after equilibration the
+    two unbonded ends can lie well within 6 A. Treat a numbering discontinuity as a chain break
+    unless the beads are as close as bonded ones, so fusion proteins numbered with a jump
+    (e.g. BRIL 1001-1106 inside a receptor) stay joined.
+    """
+    resid_cur = g_var.cg_input_resid.get(residue_number)
+    resid_con = g_var.cg_input_resid.get(con_resid)
+    if resid_cur is None or resid_con is None:
+        return False
+    step = resid_con - resid_cur if con_resid > residue_number else resid_cur - resid_con
+    # PDB and gro residue numbers wrap at 10000 and 100000
+    consecutive = step == 1 or step % 10000 == 1 or step % 100000 == 1
+    return not consecutive and gen.calculate_distance(xyz_con, xyz_cur) > BONDED_BB_MAX
+
+
 def BB_connectivity(at_connections,cg_connections, cg_residues, at_residues, residue_number, BB_bead, resname):
     con_atoms = {}
     for atom in at_residues:
@@ -1472,7 +1494,7 @@ def BB_connectivity(at_connections,cg_connections, cg_residues, at_residues, res
             xyz_cur = cg_residues[residue_number][BB_bead]['coord']
             if g_var.res_top[resname]['CONNECT'][BB_bead]['Con_Bd'][con] in cg_residues[con_resid]:
                 xyz_con = cg_residues[con_resid][g_var.res_top[resname]['CONNECT'][BB_bead]['Con_Bd'][con]]['coord']
-                if gen.calculate_distance(xyz_con, xyz_cur) < 6:
+                if gen.calculate_distance(xyz_con, xyz_cur) < 6 and not cg_chain_break(residue_number, con_resid, xyz_cur, xyz_con):
                     cg_connections.append(xyz_con)
                     at_connections.append(at_residues[con_atoms[con]]['coord'])
                 else:

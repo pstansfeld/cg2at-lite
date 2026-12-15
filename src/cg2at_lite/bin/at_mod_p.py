@@ -627,32 +627,7 @@ def write_RMSD():
             qual_out.write('\n * Segment alignments may have minor deviations due to either clashes or structure hybridisation.')
         print('\n\nAll RMSDs have been saved in: \n'+g_var.final_dir+'structure_quality.dat\n')
 
-def regroup_by_cg_chains(structure_atoms, lengths):
-    """Return CG2AT's own atomistic output split into the CG chains given by lengths.
-
-    read_in_atomistic starts a new chain at any C-N gap over 3.5 A. A gapped input keeps
-    its gap in the aligned system, so one CG chain can be read back as several pieces.
-    CG2AT writes residues in CG chain order, so consecutive pieces are merged by residue
-    count (keeping their residue keys). Returns the input unchanged when it already
-    matches, or when the total residue count differs (the caller then reports the mismatch).
-    """
-    pieces = [structure_atoms[c] for c in sorted(structure_atoms)]
-    if [len(p) for p in pieces[:len(lengths)]] == list(lengths):
-        return structure_atoms
-    residues = [(key, res) for piece in pieces for key, res in piece.items()]
-    if len(residues) != sum(lengths):
-        return structure_atoms
-    regrouped, start = {}, 0
-    for chain, n in enumerate(lengths):
-        chunk = residues[start:start + n]
-        if len({key for key, _ in chunk}) != n:
-            return structure_atoms
-        regrouped[chain] = dict(chunk)
-        start += n
-    return regrouped
-
 def RMSD_measure_de_novo(structure_atoms):
-    structure_atoms = regroup_by_cg_chains(structure_atoms, [len(g_var.backbone_coords[c]) for c in range(g_var.system['PROTEIN'])])
     RMSD_dict = {}
     for chain in range(g_var.system['PROTEIN']):
         at_centers=[]
@@ -713,12 +688,10 @@ def get_coordinates(input_coord, P_R, chain):
     return coord_dict
 
 def RMSD_measure_aligned(Final_structure):
-    Final_structure = regroup_by_cg_chains(Final_structure, [len(g_var.backbone_coords[c]) for c in range(g_var.system['PROTEIN'])])
     seg_rmsd={}
     total_initial, total_final = np.array([]),np.array([])
     for chain in g_var.atomistic_protein_input_aligned:
         initial_structure, chain_count = read_in.read_in_atomistic(g_var.working_dir+'PROTEIN/MIN/PROTEIN_aligned_'+str(chain)+'.pdb')
-        initial_structure = regroup_by_cg_chains(initial_structure, [len(g_var.backbone_coords[chain])])
         P_R = []
         for key in g_var.atomistic_protein_input_aligned[chain].keys():
             P_R.append(np.arange(int(key.split(':')[0])-1, int(key.split(':')[1])))
