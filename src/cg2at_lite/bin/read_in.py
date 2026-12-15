@@ -18,8 +18,11 @@ def read_initial_cg_pdb(test: bool = False) -> str:
     residue_prev: Optional[dict] = None
     line_sep_prev: Optional[dict] = None
     with open(g_var.input_directory+'CG_INPUT.pdb', 'r') as pdb_input:
-        pdb_lines_atoms, box_vec = filter_input(pdb_input.readlines())
+        pdb_lines_raw = pdb_input.readlines()
+        pdb_lines_atoms, box_vec = filter_input(pdb_lines_raw)
+        input_resid = input_residue_numbers(pdb_lines_raw)
         for line_val, line_sep in enumerate(pdb_lines_atoms):
+            line_sep['input_resid'] = input_resid[line_val] if input_resid else None
             if not test:
                 gen.print_progress('Reading CG input', line_val + 1, len(pdb_lines_atoms))
             line_sep = update_residue_names(line_sep)
@@ -60,6 +63,31 @@ def read_initial_cg_pdb(test: bool = False) -> str:
             raise CG2ATError('there is an issue with the residue type: ' + key)
     return box_vec[0]
 
+def input_residue_numbers(cg_input_lines):
+    """Residue numbers of the user's CG file, one per ATOM line of CG_INPUT.pdb, or None.
+
+    CG_INPUT.pdb is renumbered from 0 by editconf, which hides where martinize2 ended a
+    molecule (it restarts the numbering), e.g. at residues missing from an experimental
+    structure. editconf keeps the atom order, so the numbers are read from the original file.
+    """
+    original = g_var.input_directory + gen.path_leaf(g_var.args.c)[1]
+    records = [l for l in cg_input_lines if l.startswith(('ATOM  ', 'HETATM'))]
+    try:
+        with open(original, 'r') as handle:
+            lines = handle.read().splitlines()
+        if original.endswith('.gro'):
+            numbers = [int(l[:5]) for l in lines[2:2 + int(lines[1])]]
+        elif original.endswith('.pdb'):
+            numbers = [int(l[22:26]) for l in lines if l.startswith(('ATOM  ', 'HETATM'))]
+        else:
+            return None
+    except (OSError, ValueError, IndexError, AttributeError, TypeError):
+        return None
+    if len(numbers) != len(records):
+        return None
+    return [n for n, l in zip(numbers, records) if l.startswith('ATOM ')]
+
+
 def filter_input(pdb_lines_raw, CG=True):
     pdb_lines_atoms = [gen.pdbatom(j) for j in pdb_lines_raw if j.startswith('ATOM ')] 
     if len(pdb_lines_atoms) == 0:
@@ -88,6 +116,7 @@ def add_to_cg_database(line_sep_prev: dict, count: int, residue_list: dict) -> N
         g_var.cg_residues['OTHER'][count] = residue_list
     else:
         g_var.cg_residues['PROTEIN'][count] = residue_list
+        g_var.cg_input_resid[count] = line_sep_prev.get('input_resid')
 
 
 def update_residue_names(line_sep):
