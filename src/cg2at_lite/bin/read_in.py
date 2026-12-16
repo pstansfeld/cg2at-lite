@@ -238,9 +238,14 @@ def swap(atom, residue, resid):
 
 ##################################################################  User supplied protein ##############
 
-def read_in_atomistic(protein: str) -> tuple:
+def read_in_atomistic(protein: str, chain_lengths: Optional[list] = None) -> tuple:
     """Read an atomistic PDB into a nested residue/atom dictionary.
 
+    Chains are found from the residues' connections and C-N distances (> 3.5 A starts a chain). CG2AT's own
+    protein files carry no chain IDs or TER records, and the two ends at a chain break (residues missing from the
+    input) can end up closer than 3.5 A after fitting, which joined the chains. For those files pass
+    chain_lengths, the residue count of each CG chain in order: the residues are then split exactly so, and a file
+    that does not hold that many residues is an InputError.
     """
     os.chdir(g_var.start_dir)
     if not os.path.exists(protein):
@@ -274,7 +279,12 @@ def read_in_atomistic(protein: str) -> tuple:
                     if line_sep['residue_id'] != line_sep_prev['residue_id']:
                         dir_list = list(g_var.res_top[line_sep['residue_name']]['CONNECT']['atoms'].values())
                         line_sep_prev = line_sep.copy()
-                        if not np.any(np.array(dir_list) < 0) or new_chain:
+                        if chain_lengths is not None:
+                            if (len(atomistic_protein_input[chain_count]) == chain_lengths[chain_count]
+                                    and chain_count + 1 < len(chain_lengths)):
+                                chain_count += 1
+                                atomistic_protein_input[chain_count] = {}
+                        elif not np.any(np.array(dir_list) < 0) or new_chain:
                             if len(atomistic_protein_input[chain_count]) != 0:
                                 chain_count += 1
                                 atomistic_protein_input[chain_count] = {}
@@ -286,7 +296,7 @@ def read_in_atomistic(protein: str) -> tuple:
                             N_resid = line_sep['residue_id']
                             N_ter = [line_sep['x'], line_sep['y'], line_sep['z']]
                             dist = gen.calculate_distance(N_ter, C_ter)
-                            if C_resid != N_resid and dist > 3.5:
+                            if C_resid != N_resid and dist > 3.5 and chain_lengths is None:
                                 C_ter = None
                                 chain_count += 1
                                 atomistic_protein_input[chain_count] = {}
@@ -305,6 +315,11 @@ def read_in_atomistic(protein: str) -> tuple:
                             atomistic_protein_input[chain_count][line_sep['residue_id']][line_sep['atom_number']]['frag_mass'] = (
                                 g_var.res_top[line_sep['residue_name']]['atom_masses'][line_sep['atom_name']]
                             )
+    if chain_lengths is not None:
+        found = [len(atomistic_protein_input[c]) for c in sorted(atomistic_protein_input)]
+        if found != list(chain_lengths):
+            raise InputError('residues per chain in ' + protein + ' (' + str(sum(found)) + ' in all) do not match the CG '
+                             'chains: ' + str(list(chain_lengths)))
     return atomistic_protein_input, chain_count + 1
 
 def duplicate_chain(test=False):
