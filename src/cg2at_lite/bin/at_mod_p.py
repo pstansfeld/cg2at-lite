@@ -588,10 +588,14 @@ def find_connect(coord, P_R, HN, O, at_start, count):
 
 ########################################################### RMSD
 
+def cg_chain_lengths():
+    """Residues in each CG protein chain, in order: how CG2AT's own protein files divide into chains."""
+    return [len(g_var.backbone_coords[chain]) for chain in range(g_var.system['PROTEIN'])]
+
 def write_RMSD():
     print('\nCalculating backbone RMSDs\n')
     RMSD={}
-    de_novo_atoms, chain_count = read_in.read_in_atomistic(g_var.final_dir+'final_cg2at_de_novo.pdb') ## reads in final pdb
+    de_novo_atoms, chain_count = read_in.read_in_atomistic(g_var.final_dir+'final_cg2at_de_novo.pdb', cg_chain_lengths()) ## reads in final pdb
     if chain_count != g_var.system['PROTEIN']:
         raise InputError('number of chains in atomistic protein input ('+str(chain_count)+') does not match CG representation ('+str(g_var.system['PROTEIN'])+')')
     RMSD_de_novo = RMSD_measure_de_novo(de_novo_atoms) ## gets rmsd of de novo
@@ -599,7 +603,7 @@ def write_RMSD():
     seg_rmsd = None
     if g_var.user_at_input and 'PROTEIN' in g_var.cg_residues: 
         if g_var.args.o in ['all', 'align']: 
-            at_input_atoms, chain_count = read_in.read_in_atomistic(g_var.final_dir+'final_cg2at_aligned.pdb')
+            at_input_atoms, chain_count = read_in.read_in_atomistic(g_var.final_dir+'final_cg2at_aligned.pdb', cg_chain_lengths())
             RMSD_aligned = RMSD_measure_de_novo(at_input_atoms)   
             seg_rmsd = RMSD_measure_aligned(at_input_atoms)   
 
