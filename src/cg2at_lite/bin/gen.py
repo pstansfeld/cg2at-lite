@@ -1222,7 +1222,10 @@ def print_sequnce_info_header(rep_val, rep, to_print, counter, index):
     if rep_val == 0:
         to_print += '\nCG chain: '+str(index)+'\n'
     else:
-        to_print += '\nAT chain: '+str(index)+' -> Group '+str(g_var.group_chains[index])+' -> CG chain '+str(g_var.cg_chain_group[index])+'\n'
+        if index not in g_var.cg_chain_group:
+            return rep, to_print+'\nAT chain: '+str(index)+' -> not in the CG protein\n', 0
+        cg_chain = g_var.cg_chain_group[index]
+        to_print += '\nAT chain: '+str(index)+' -> Group '+str(g_var.group_chains.get(cg_chain, 'none'))+' -> CG chain '+str(cg_chain)+'\n'
         if len(g_var.atomistic_protein_input_aligned[g_var.cg_chain_group[index]].keys()) > 1:
             for seq in list(g_var.atomistic_protein_input_aligned[g_var.cg_chain_group[index]].keys()):
                 chain_max = int(seq.split(':')[1])

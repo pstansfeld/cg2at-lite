@@ -144,9 +144,34 @@ class TestInputChainDivision(unittest.TestCase):
             self.assertLess(self.align(), 0.01, groups)
 
     def test_chain_left_out_of_the_given_groups(self):
-        self.load([residues('AGLKS'), residues('VVEKLG', offset=20)], ['AGLKS', 'VVEKLG'])
-        self.g.group_chains = {0: 0}
+        # chain 1 is in no group, and 1 is also the number of the second group
+        chains = ['AGLKS', 'VVEKLG', 'KKLSA', 'GEVAL']
+        self.load([residues(s, offset=20 * i) for i, s in enumerate(chains)], chains, {0: 0, 2: 1, 3: 1})
+        self.assertEqual(len(set(self.g.group_chains.values())), 3)
+        self.assertEqual(self.g.group_chains[2], self.g.group_chains[3])
         self.assertLess(self.align(), 0.01)
+
+    def test_given_groups(self):
+        # -group 0,2 1: always stopped with 'Failed to parse chain sorting'
+        chains = ['AGLKS', 'VVEKLG', 'KKLSA']
+        self.load([residues(s, offset=20 * i) for i, s in enumerate(chains)], chains, {0: 0, 2: 0, 1: 1})
+        self.assertEqual(self.g.group_chains, {0: 0, 2: 0, 1: 1})
+        self.assertLess(self.align(), 0.01)
+        # the group numbers need not be chain numbers
+        self.load([residues(s, offset=20 * i) for i, s in enumerate(chains)], chains, {0: 7, 2: 7, 1: 9})
+        self.assertLess(self.align(), 0.01)
+        with self.assertRaises(self.InputError):
+            self.load([residues('AGLKS')], ['AGLKS'], {0: 0, 4: 0})
+
+    def test_group_chain_is_a_group_per_cg_chain(self):
+        # chain 0 has a gap, so input chains 0 and 1 are both in it: chain 1 was put in chain 0's group
+        self.load([residues('KKL'), residues('AGE', offset=5), residues('VVEKLG', offset=20)], ['KKLSAGE', 'VVEKLG'], 'chain')
+        self.assertEqual(self.g.group_chains, {0: 0, 1: 1})
+
+    def test_sequence_summary_with_an_unmatched_chain(self):
+        from cg2at_lite.bin import gen
+        self.load([residues('AGLKS'), residues('EEEEEE')], ['AGLKS', 'VVEKLG'])
+        self.assertIn('AT chain: 1 -> not in the CG protein', gen.print_sequence_info('PROTEIN'))
 
     def test_disulphides_come_from_the_input(self):
         s = 'AGCLKSVVECKLG'

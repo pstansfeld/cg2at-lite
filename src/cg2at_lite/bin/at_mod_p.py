@@ -401,17 +401,20 @@ def align_chain_sequence(sys_type):
         print(gen.print_sequnce_info('PROTEIN'))
 
 def sort_chains(sys_type):
-    if g_var.group_chains is None:
-        g_var.group_chains = {}
-        #### every CG chain is its own group: the input can have fewer chains than the CG
-        for i in range(max(len(g_var.seq_at[sys_type]), len(g_var.seq_cg[sys_type]))):
-            g_var.group_chains[i] = i
-    elif g_var.group_chains == 'chain':
-        g_var.group_chains = g_var.cg_chain_group
-    elif g_var.group_chains == 'all':
-        g_var.group_chains = {}
-        for i in range(max(len(g_var.cg_chain_group), len(g_var.seq_cg[sys_type]))):
-            g_var.group_chains[i] = 0
+    """The rigid-body group of each CG chain, from -group: a chain each by default and for 'chain', one for 'all', or as
+    given ({chain: group}, from fetch_chain_groups). A chain left out of the given groups has its own."""
+    chains = range(len(g_var.seq_cg[sys_type]))
+    if g_var.group_chains is None or (isinstance(g_var.group_chains, str) and g_var.group_chains == 'chain'):
+        g_var.group_chains = {i: i for i in chains}
+    elif isinstance(g_var.group_chains, str) and g_var.group_chains == 'all':
+        g_var.group_chains = {i: 0 for i in chains}
+    elif isinstance(g_var.group_chains, dict):
+        unknown = sorted(set(g_var.group_chains) - set(chains))
+        if unknown:
+            raise InputError('-group names chains the CG protein does not have: '+', '.join(map(str, unknown))+' (it has 0 to '+str(len(chains)-1)+')')
+        given = g_var.group_chains
+        spare = max(given.values(), default=-1) + 1       #### not a chain's own number, which can be a group's
+        g_var.group_chains = {i: given.get(i, spare + i) for i in chains}
     else:
         raise CG2ATError('Failed to parse chain sorting')
 
