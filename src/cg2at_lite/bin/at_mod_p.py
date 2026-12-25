@@ -71,7 +71,33 @@ def build_multi_residue_atomistic_system(cg_residues, sys_type):
 ################# Fixes disulphide bond, martini cysteine bone is too far apart to be picked up by pdb2gmx. 
 #### 
 
+def input_sulphurs(chain, index):
+    """Coordinates of the sulphur of residue `index` of a CG chain in every atomistic input chain that holds it, found
+    by the sequence around it (at least 5 residues). Input chains keep their own coordinates until align_user_chains."""
+    found = []
+    for raw, residues in g_var.atomistic_protein_input_raw.items():
+        matcher = difflib.SequenceMatcher(None, g_var.seq_cg['PROTEIN'][chain], g_var.seq_at['PROTEIN'][raw], autojunk=False)
+        for cg_start, at_start, size in matcher.get_matching_blocks():
+            if size >= 5 and cg_start <= index < cg_start + size:
+                residue = list(residues.values())[at_start + index - cg_start]
+                found += [atom['coord'] for atom in residue.values() if atom['res_type'] == 'CYS' and atom['atom'].upper() == 'SG']
+    return found
+
+def disulphide_in_input(chain, res_1, res_2):
+    """Whether two cysteines of a CG chain are bonded in the atomistic input (sulphurs within 2.3 A in any copy, as for
+    the matched chains); None if there is no input or it does not hold both."""
+    if not g_var.user_at_input or not g_var.atomistic_protein_input_raw:
+        return None
+    first, second = input_sulphurs(chain, int(res_1)), input_sulphurs(chain, int(res_2))
+    if not first or not second:
+        return None
+    return bool(min(np.linalg.norm(a - b) for a in first for b in second) <= 2.3)
+
 def ask_if_disulphide(chain, res_1, res_2):
+    bonded = disulphide_in_input(chain, res_1, res_2)
+    if bonded is not None:
+        print('Disulphide bond in chain '+str(chain)+' '+str(res_1)+'--'+str(res_2)+': '+('yes' if bonded else 'no')+' (from the atomistic input)')
+        return bonded
     while True:
         try:
             answer = str(input('\nAre these residues connected by a disulphide bond in chain '+str(chain)+' (Y/N): '+str(res_1)+'--'+str(res_2)+': '))
@@ -81,10 +107,9 @@ def ask_if_disulphide(chain, res_1, res_2):
                 return False
             else:
                 print("Oops! That was an invalid choice.")
-        except KeyboardInterrupt:
-            raise KeyboardInterrupt
-        except BaseException:
-            print("Oops! That was an invalid choice.")
+        except EOFError:
+            raise InputError('Residues '+str(res_1)+' and '+str(res_2)+' of chain '+str(chain)+' may be connected by a disulphide bond, '
+                             'and there is no terminal to ask at. Use -silent to connect all such pairs, or -cys to set the distance.')
 
 def find_disulphide_bonds_user_sup():
     for chain in g_var.atomistic_protein_input_aligned:
@@ -282,7 +307,61 @@ def check_sequence():
                 g_var.seq_at['PROTEIN'] = add_to_sequence(g_var.seq_at['PROTEIN'], g_var.atomistic_protein_input_raw[chain][resid][atom]['res_type'], chain)
                 break
 
+def find_sequence(part, whole):
+    """index of part in whole as an unbroken run, or None"""
+    for start in range(len(whole) - len(part) + 1):
+        if whole[start:start + len(part)] == part:
+            return start
+    return None
+
+def divide_chain(chain_at, lengths):
+    """residues of an atomistic input chain, divided into runs of the given lengths"""
+    residues, start, parts = list(g_var.atomistic_protein_input_raw[chain_at].items()), 0, []
+    for length in lengths:
+        parts.append(dict(residues[start:start + length]))
+        start += length
+    return parts
+
+def divide_input_as_cg(sys_type):
+    """Divide the atomistic input wherever the CG protein is divided.
+
+    The input's chains are found by C-N distance and the CG chains by the CG beads, so the two ends at missing residues
+    can be one chain in the input and two in the CG. The joined chain is then in no single CG chain and all of it was
+    left out. When both hold the same residues in the same order, the input is divided at the CG chain ends too; divisions
+    only the input has are kept. Otherwise a chain found in no CG chain is divided where its residue numbers jump, if every
+    piece is then found.
+    """
+    seq_at, seq_cg = g_var.seq_at[sys_type], g_var.seq_cg[sys_type]
+    raw = g_var.atomistic_protein_input_raw
+    unmatched = [c for c in range(len(raw)) if all(find_sequence(seq_at[c], cg) is None for cg in seq_cg.values())]
+    if not unmatched:
+        return
+    same_order = [r for c in range(len(raw)) for r in seq_at[c]] == [r for c in range(len(seq_cg)) for r in seq_cg[c]]
+    cg_ends = set(np.cumsum([len(seq_cg[c]) for c in range(len(seq_cg))]).tolist())
+    divided, start = [], 0
+    for chain_at in range(len(raw)):
+        length = len(seq_at[chain_at])
+        cuts = []
+        if same_order:
+            cuts = [i for i in range(1, length) if start + i in cg_ends]
+        elif chain_at in unmatched:
+            numbers = list(raw[chain_at])
+            jumps = [i for i in range(1, length) if numbers[i] != numbers[i-1] + 1]
+            edges = [0] + jumps + [length]
+            if all(any(find_sequence(seq_at[chain_at][a:b], cg) is not None for cg in seq_cg.values()) for a, b in zip(edges, edges[1:])):
+                cuts = jumps
+        edges = [0] + cuts + [length]
+        divided += divide_chain(chain_at, [b - a for a, b in zip(edges, edges[1:])])
+        if cuts:
+            print('Atomistic input chain '+str(chain_at)+' divided into '+str(len(cuts)+1)+' as in the CG protein')
+        start += length
+    if len(divided) != len(raw):
+        g_var.atomistic_protein_input_raw = dict(enumerate(divided))
+        g_var.chain_count = len(divided)
+        check_sequence()
+
 def align_chain_sequence(sys_type):
+    divide_input_as_cg(sys_type)
     cg_sequence = copy.deepcopy(g_var.seq_cg) 
     for chain_at in range(len(g_var.atomistic_protein_input_raw)):
         skip_sequence=False
@@ -324,13 +403,14 @@ def align_chain_sequence(sys_type):
 def sort_chains(sys_type):
     if g_var.group_chains is None:
         g_var.group_chains = {}
-        for i in range(len(g_var.seq_at[sys_type])):
+        #### every CG chain is its own group: the input can have fewer chains than the CG
+        for i in range(max(len(g_var.seq_at[sys_type]), len(g_var.seq_cg[sys_type]))):
             g_var.group_chains[i] = i
     elif g_var.group_chains == 'chain':
         g_var.group_chains = g_var.cg_chain_group
     elif g_var.group_chains == 'all':
         g_var.group_chains = {}
-        for i in range(len(g_var.cg_chain_group)):
+        for i in range(max(len(g_var.cg_chain_group), len(g_var.seq_cg[sys_type]))):
             g_var.group_chains[i] = 0
     else:
         raise CG2ATError('Failed to parse chain sorting')
@@ -463,12 +543,13 @@ def apply_rotations_to_chains(final_coordinates_atomistic, atomistic_protein_cen
     for chain in range(len(final_coordinates_atomistic)):
         rotations=[]
         if chain in atomistic_protein_centered:
-            rotate_chain=at_mod.kabsch_rotate(at_com_group[g_var.group_chains[chain]]-cg_com[g_var.group_chains[chain]][0], cg_com_group[g_var.group_chains[chain]]-cg_com[g_var.group_chains[chain]][0])
-            for part_val, part in enumerate(atomistic_protein_centered[chain]):
-                if chain in g_var.group_chains:
-                    rotations.append(rotate_chain)
-                else:
-                    rotations = at_com_group[chain]
+            if chain in g_var.group_chains:
+                #### every chain of a group holds the group's centre of mass (center_at_protein_chain_groups)
+                group = g_var.group_chains[chain]
+                rotate_chain=at_mod.kabsch_rotate(at_com_group[group]-cg_com[chain][0], cg_com_group[group]-cg_com[chain][0])
+                rotations = [rotate_chain for part in atomistic_protein_centered[chain]]
+            else:
+                rotations = at_com_group[chain]
             final_user_supplied_coord[chain] = hybridise_protein_inputs(final_coordinates_atomistic[chain], atomistic_protein_centered[chain], cg_com[chain], rotations, chain)
         else:
             final_user_supplied_coord[chain] = hybridise_protein_inputs(final_coordinates_atomistic[chain], [], [], [], chain)
