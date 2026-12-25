@@ -298,7 +298,7 @@ cg2at_lite -c cg.gro -a protein.pdb -group chain
 # Fit the entire atomistic structure as a single rigid body
 cg2at_lite -c cg.gro -a protein.pdb -group all
 
-# Fit specific chains as groups (chains 0+2 together, chains 1+3 together)
+# Fit specific chains as groups (chains 0+2 together, chains 1+3 together; numbered as the CG chains, from 0)
 cg2at_lite -c cg.gro -a protein.pdb -group 0,2 1,3
 ```
 
